@@ -430,3 +430,150 @@ def test_rog_turing_experimental_devices_are_unsafe():
 
             with pytest.raises(UnsafeFeaturesNotEnabled):
                 card.set_color('led', 'off', [], unsafe=insufficient)
+
+
+# ASUS ENE Ampere
+
+
+def create_rog_lc_3090ti_ene_bus(subsystem_device=0x8871):
+    return VirtualSmbus(
+            description='NVIDIA i2c adapter 1 at 17:00.0',
+            parent_vendor=NVIDIA,
+            parent_device=NVIDIA_RTX_3090_TI,
+            parent_subsystem_vendor=ASUS,
+            parent_subsystem_device=subsystem_device,
+            parent_driver='nvidia',
+    )
+
+
+def seed_ene_signature(bus, address=0x67):
+    bus.open()
+    try:
+        for reg in range(0xA0, 0xB0):
+            bus.write_byte_data(address, reg, reg - 0xA0)
+    finally:
+        bus.close()
+
+
+def seed_ene_gpu_controller(bus, address=0x67):
+    seed_ene_signature(bus, address=address)
+    bus.set_ene_indirect_data(address, 0x1000, b'AUMA0-E6K5-0107')
+    bus.set_ene_indirect_data(address, 0x1C03, 10)
+    bus.set_ene_indirect_data(address, 0x1C1B, [0x06, 0x00, 0x00, 0x00])
+    bus.set_ene_indirect_data(address, 0x8020, 0x01)
+    bus.set_ene_indirect_data(address, 0x8021, 0x01)
+    bus.set_ene_indirect_data(address, 0x8022, 0x00)
+    bus.set_ene_indirect_data(address, 0x8023, 0x00)
+    bus.set_ene_indirect_data(address, 0x8100, [0xAA, 0xCC, 0xBB])
+
+
+def test_asus_ene_ampere_probe_requires_matching_nvidia_bus(monkeypatch):
+    smbus = create_rog_lc_3090ti_ene_bus()
+    seed_ene_gpu_controller(smbus)
+
+    checks = [
+        ('parent_subsystem_vendor', 0xffff),
+        ('parent_vendor', 0xffff),
+        ('parent_driver', 'other'),
+        ('parent_subsystem_device', 0xffff),
+        ('parent_device', 0xffff),
+        ('description', 'NVIDIA i2c adapter 2 at 17:00.0'),
+    ]
+
+    for attr, val in checks:
+        with monkeypatch.context() as m:
+            m.setattr(smbus, attr, val)
+            assert list(AsusEneAmpere.probe(smbus, unsafe='smbus')) == [], \
+                f'changing {attr} did not cause a mismatch'
+
+
+def test_asus_ene_ampere_probe_requires_ene_signature():
+    smbus = create_rog_lc_3090ti_ene_bus()
+    assert list(AsusEneAmpere.probe(smbus, unsafe='smbus')) == []
+
+
+def test_asus_ene_ampere_probe_finds_local_8871_variant():
+    smbus = create_rog_lc_3090ti_ene_bus()
+    seed_ene_gpu_controller(smbus)
+
+    cards = list(AsusEneAmpere.probe(smbus, unsafe='smbus'))
+    assert list(map(type, cards)) == [AsusEneAmpere]
+    assert cards[0].address == hex(0x67)
+
+
+def test_asus_ene_ampere_reads_indirect_registers():
+    enable = ['smbus']
+    smbus = create_rog_lc_3090ti_ene_bus()
+    seed_ene_gpu_controller(smbus)
+
+    card = next(AsusEneAmpere.probe(smbus, unsafe=enable))
+
+    with card.connect(unsafe=enable):
+        assert card._read_device_name() == 'AUMA0-E6K5-0107'
+        assert card._read_register(0x1C03) == 10
+        assert card._read_register(0x8021) == 0x01
+
+
+def test_asus_ene_ampere_gets_verbose_status():
+    enable = ['smbus']
+    smbus = create_rog_lc_3090ti_ene_bus()
+    seed_ene_gpu_controller(smbus)
+
+    card = next(AsusEneAmpere.probe(smbus, unsafe=enable))
+
+    with card.connect(unsafe=enable):
+        status = card.get_status(verbose=True, unsafe=enable)
+        expected = [
+            ('Mode', AsusEneAmpere.Mode.FIXED, ''),
+            ('Color', 'aabbcc', ''),
+        ]
+
+        assert status == expected
+
+
+def test_asus_ene_ampere_sets_color_to_fixed():
+    enable = ['smbus']
+    smbus = create_rog_lc_3090ti_ene_bus()
+    seed_ene_gpu_controller(smbus)
+
+    card = next(AsusEneAmpere.probe(smbus, unsafe=enable))
+
+    with card.connect(unsafe=enable):
+        card.set_color('led', 'fixed', [[0xFF, 0x35, 0x5E]], unsafe=enable)
+
+        assert smbus._ene_indirect_data[0x67][0x8020] == 0x01
+        assert smbus._ene_indirect_data[0x67][0x8021] == 0x01
+        assert smbus._ene_indirect_data[0x67][0x80A0] == 0x01
+        assert smbus._ene_indirect_data[0x67][0x8100] == 0xFF
+        assert smbus._ene_indirect_data[0x67][0x8101] == 0x5E
+        assert smbus._ene_indirect_data[0x67][0x8102] == 0x35
+
+
+def test_asus_ene_ampere_sets_color_to_off():
+    enable = ['smbus']
+    smbus = create_rog_lc_3090ti_ene_bus()
+    seed_ene_gpu_controller(smbus)
+
+    card = next(AsusEneAmpere.probe(smbus, unsafe=enable))
+
+    with card.connect(unsafe=enable):
+        card.set_color('led', 'off', [], unsafe=enable)
+
+        assert smbus._ene_indirect_data[0x67][0x8020] == 0x00
+        assert smbus._ene_indirect_data[0x67][0x8021] == 0x00
+        assert smbus._ene_indirect_data[0x67][0x80A0] == 0x01
+        assert smbus._ene_indirect_data[0x67][0x8100] == 0x00
+        assert smbus._ene_indirect_data[0x67][0x8101] == 0x00
+        assert smbus._ene_indirect_data[0x67][0x8102] == 0x00
+
+
+def test_asus_ene_ampere_non_volatile_is_not_supported():
+    enable = ['smbus']
+    smbus = create_rog_lc_3090ti_ene_bus()
+    seed_ene_gpu_controller(smbus)
+
+    card = next(AsusEneAmpere.probe(smbus, unsafe=enable))
+
+    with card.connect(unsafe=enable):
+        with pytest.raises(NotSupportedByDevice):
+            card.set_color('led', 'fixed', [[0, 255, 0]], non_volatile=True, unsafe=enable)

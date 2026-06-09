@@ -156,3 +156,24 @@ def test_loads_eeprom(emulated_device):
     spd.joinpath('name').write_text('name\n')
 
     assert bus.load_eeprom(0x51) == ('name', b'012345')
+
+
+def test_parent_ids_fall_back_to_resolved_parent_pci_device(tmpdir):
+    pci_dev = Path(tmpdir.mkdir('0000:03:00.0'))
+    i2c_dev = pci_dev / 'i2c-17'
+    i2c_dev.mkdir()
+    (i2c_dev / 'device').mkdir()
+    (pci_dev / 'driver').symlink_to(Path('../../../../bus/pci/drivers/nvidia'))
+
+    (pci_dev / 'vendor').write_text('0x10de\n')
+    (pci_dev / 'device').write_text('0x2203\n')
+    (pci_dev / 'subsystem_vendor').write_text('0x1043\n')
+    (pci_dev / 'subsystem_device').write_text('0x8871\n')
+
+    bus = LinuxI2cBus(i2c_dev=i2c_dev)
+
+    assert bus.parent_vendor == 0x10de
+    assert bus.parent_device == 0x2203
+    assert bus.parent_subsystem_vendor == 0x1043
+    assert bus.parent_subsystem_device == 0x8871
+    assert bus.parent_driver == 'nvidia'

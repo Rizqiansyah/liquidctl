@@ -130,6 +130,8 @@ class VirtualSmbus:
 
         self._open = False
         self._data = [[0] * register_count for _ in range(address_count)]
+        self._ene_register = [0] * address_count
+        self._ene_indirect_data = [{} for _ in range(address_count)]
 
         self.name = name
         self.description = description
@@ -150,6 +152,9 @@ class VirtualSmbus:
     def read_byte_data(self, address, register):
         if not self._open:
             raise OSError('closed')
+        if register == 0x81:
+            selected = self._ene_register[address]
+            return self._ene_indirect_data[address].get(selected, 0)
         return self._data[address][register]
 
     def read_word_data(self, address, register):
@@ -170,17 +175,35 @@ class VirtualSmbus:
     def write_byte_data(self, address, register, value):
         if not self._open:
             raise OSError('closed')
+        if register == 0x01:
+            selected = self._ene_register[address]
+            self._ene_indirect_data[address][selected] = value
+            return
         self._data[address][register] = value
 
     def write_word_data(self, address, register, value):
         if not self._open:
             raise OSError('closed')
+        if register == 0x00:
+            self._ene_register[address] = ((value << 8) & 0xFF00) | ((value >> 8) & 0x00FF)
+            return
         self._data[address][register] = value
 
     def write_block_data(self, address, register, data):
         if not self._open:
             raise OSError('closed')
+        if register == 0x01:
+            selected = self._ene_register[address]
+            for offset, value in enumerate(data):
+                self._ene_indirect_data[address][selected + offset] = value
+            return
         self._data[address][register] = data
+
+    def set_ene_indirect_data(self, address, register, data):
+        if isinstance(data, int):
+            data = [data]
+        for offset, value in enumerate(data):
+            self._ene_indirect_data[address][register + offset] = value
 
     def close(self):
         self._open = False

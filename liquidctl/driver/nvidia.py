@@ -60,6 +60,7 @@ NVIDIA_RTX_3080_12G_LHR = 0x220a
 NVIDIA_RTX_3080_LHR = 0x2216
 NVIDIA_RTX_3080_TI = 0x2208
 NVIDIA_RTX_3090 = 0x2204
+NVIDIA_RTX_3090_TI = 0x2203
 
 # subsystem vendor ASUS, subsystem devices
 # PCI_SUBSYS_ID = [subsystem vendor]:[subsystem device] - use hwinfo to inspect
@@ -104,6 +105,10 @@ ASUS_STRIX_RTX_2080_O8G = 0x865f
 ASUS_STRIX_RTX_2080_TI_11G = 0x8687
 ASUS_STRIX_RTX_2080_TI_OC = 0x866a
 ASUS_TUF_RTX_3060_TI_O8G_OC = 0x87c6
+ASUS_ROG_STRIX_LC_RTX_3090TI_O24G_GAMING = 0x8870
+ASUS_ROG_STRIX_LC_RTX_3090TI_O24G_GAMING_LOCAL = 0x8871
+ASUS_TUF_RTX_3090TI_O24G_OC_GAMING = 0x8874
+ASUS_TUF_RTX_3090TI_24G_GAMING = 0x8875
 
 # subsystem vendor EVGA, subsystem devices
 # PCI_SUBSYS_ID = [subsystem vendor]:[subsystem device] - use hwinfo to inspect
@@ -525,6 +530,166 @@ class RogTuring(SmbusDriver, _NvidiaI2CDriver):
         if non_volatile:
             self._smbus.write_byte_data(self._address, self._REG_APPLY,
                                         self._ASUS_GPU_APPLY_VAL)
+
+    def initialize(self, **kwargs):
+        """Initialize the device."""
+        pass
+
+    def set_speed_profile(self, channel, profile, **kwargs):
+        """Not supported by this device."""
+        raise NotSupportedByDevice()
+
+    def set_fixed_speed(self, channel, duty, **kwargs):
+        """Not supported by this device."""
+        raise NotSupportedByDevice()
+
+    def set_screen(self, channel, mode, value, **kwargs):
+        """Not supported by this device."""
+        raise NotSupportedByDevice()
+
+
+
+class AsusEneAmpere(SmbusDriver, _NvidiaI2CDriver):
+    """NVIDIA Ampere graphics cards from ASUS with ENE SMBus RGB controllers."""
+
+    _VENDOR = ASUS
+    _ADDRESSES = [0x67]
+    _MATCHES = [
+        (NVIDIA_RTX_3090_TI, ASUS_ROG_STRIX_LC_RTX_3090TI_O24G_GAMING_LOCAL, 'ASUS ROG Strix LC RTX 3090 Ti OC'),
+        (NVIDIA_RTX_3090_TI, ASUS_ROG_STRIX_LC_RTX_3090TI_O24G_GAMING, 'ASUS ROG Strix LC RTX 3090 Ti OC'),
+        (NVIDIA_RTX_3090_TI, ASUS_TUF_RTX_3090TI_O24G_OC_GAMING, 'ASUS TUF RTX 3090 Ti OC'),
+        (NVIDIA_RTX_3090_TI, ASUS_TUF_RTX_3090TI_24G_GAMING, 'ASUS TUF RTX 3090 Ti'),
+    ]
+
+    _REG_DEVICE_NAME = 0x1000
+    _REG_DIRECT = 0x8020
+    _REG_MODE = 0x8021
+    _REG_SPEED = 0x8022
+    _REG_DIRECTION = 0x8023
+    _REG_APPLY = 0x80A0
+    _REG_COLORS_DIRECT_V2 = 0x8100
+    _APPLY_VALUE = 0x01
+    _SELECT_REGISTER = 0x00
+    _WRITE_REGISTER = 0x01
+    _READ_REGISTER = 0x81
+
+    @unique
+    class Mode(_ModeEnum):
+        OFF = (0x00, 0)
+        FIXED = (0x01, 1)
+
+    @classmethod
+    def probe(cls, smbus, vendor=None, product=None, address=None, match=None,
+              release=None, serial=None, **kwargs):
+        if not check_unsafe('smbus', **kwargs):
+            return
+
+        pre_probed = super().pre_probe(smbus, vendor, product, address, match,
+                                       release, serial, **kwargs)
+
+        for dev_id, sub_dev_id, desc in pre_probed:
+            smbus.open()
+            try:
+                signature_ok = all(
+                    smbus.read_byte_data(cls._ADDRESSES[0], reg) == reg - 0xA0
+                    for reg in range(0xA0, 0xB0)
+                )
+            except OSError:
+                signature_ok = False
+            finally:
+                smbus.close()
+
+            if signature_ok:
+                dev = cls(smbus, desc, vendor_id=ASUS, product_id=dev_id,
+                          address=cls._ADDRESSES[0])
+                _LOGGER.debug('%s identified: %s at address %02x', cls.__name__,
+                              desc, cls._ADDRESSES[0])
+                yield dev
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._UNSAFE = ['smbus']
+
+    def _read_register(self, reg):
+        swapped = ((reg << 8) & 0xFF00) | ((reg >> 8) & 0x00FF)
+        self._smbus.write_word_data(self._address, self._SELECT_REGISTER, swapped)
+        return self._smbus.read_byte_data(self._address, self._READ_REGISTER)
+
+    def _write_register(self, reg, value):
+        swapped = ((reg << 8) & 0xFF00) | ((reg >> 8) & 0x00FF)
+        self._smbus.write_word_data(self._address, self._SELECT_REGISTER, swapped)
+        self._smbus.write_byte_data(self._address, self._WRITE_REGISTER, value)
+
+    def _write_register_block(self, reg, values):
+        swapped = ((reg << 8) & 0xFF00) | ((reg >> 8) & 0x00FF)
+        self._smbus.write_word_data(self._address, self._SELECT_REGISTER, swapped)
+        self._smbus.write_block_data(self._address, self._WRITE_REGISTER, list(values))
+
+    def _read_device_name(self):
+        name = bytes(self._read_register(self._REG_DEVICE_NAME + offset)
+                     for offset in range(16))
+        return name.split(b'\x00', 1)[0].decode('ascii')
+
+    def _read_color(self):
+        red = self._read_register(self._REG_COLORS_DIRECT_V2 + 0)
+        blue = self._read_register(self._REG_COLORS_DIRECT_V2 + 1)
+        green = self._read_register(self._REG_COLORS_DIRECT_V2 + 2)
+        return red, green, blue
+
+    def get_status(self, verbose=False, **kwargs):
+        if not verbose:
+            return []
+
+        if not check_unsafe(*self._UNSAFE, **kwargs):
+            _LOGGER.warning('%s: disabled, requires unsafe features %r',
+                            self.description, ','.join(self._UNSAFE))
+            return []
+
+        mode = self._read_register(self._REG_MODE)
+        direct = self._read_register(self._REG_DIRECT)
+        red, green, blue = self._read_color()
+
+        if mode == 0 or direct == 0 or (red == green == blue == 0):
+            return [('Mode', self.Mode.OFF, '')]
+
+        status = [('Mode', self.Mode(mode), '')]
+        status.append(('Color', f'{red:02x}{green:02x}{blue:02x}', ''))
+        return status
+
+    def set_color(self, channel, mode, colors, non_volatile=False, **kwargs):
+        check_unsafe(*self._UNSAFE, error=True, **kwargs)
+
+        if channel != 'led':
+            raise ValueError(f'invalid channel: {channel!r}')
+
+        if non_volatile:
+            raise NotSupportedByDevice()
+
+        colors = list(colors)
+
+        try:
+            mode = self.Mode[mode]
+        except KeyError:
+            raise ValueError(f'invalid mode: {mode!r}') from None
+
+        if len(colors) < mode.required_colors:
+            raise ValueError(f'{mode} mode requires {mode.required_colors} colors')
+
+        if mode == self.Mode.OFF:
+            red, green, blue = 0x00, 0x00, 0x00
+            direct = 0x00
+            mode_value = 0x00
+        else:
+            red, green, blue = colors[0]
+            direct = 0x01
+            mode_value = mode.value
+
+        self._write_register(self._REG_COLORS_DIRECT_V2 + 0, red)
+        self._write_register(self._REG_COLORS_DIRECT_V2 + 1, blue)
+        self._write_register(self._REG_COLORS_DIRECT_V2 + 2, green)
+        self._write_register(self._REG_DIRECT, direct)
+        self._write_register(self._REG_MODE, mode_value)
+        self._write_register(self._REG_APPLY, self._APPLY_VALUE)
 
     def initialize(self, **kwargs):
         """Initialize the device."""

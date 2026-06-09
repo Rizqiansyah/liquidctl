@@ -190,25 +190,30 @@ if sys.platform == 'linux':
 
         @property
         def parent_vendor(self):
-            return self._try_sysfs_read_hex('device/vendor')
+            return self._try_sysfs_read_hex('device', 'vendor')
 
         @property
         def parent_device(self):
-            return self._try_sysfs_read_hex('device/device')
+            return self._try_sysfs_read_hex('device', 'device')
 
         @property
         def parent_subsystem_vendor(self):
-            return self._try_sysfs_read_hex('device/subsystem_vendor')
+            return self._try_sysfs_read_hex('device', 'subsystem_vendor')
 
         @property
         def parent_subsystem_device(self):
-            return self._try_sysfs_read_hex('device/subsystem_device')
+            return self._try_sysfs_read_hex('device', 'subsystem_device')
 
         @property
         def parent_driver(self):
             try:
                 return Path(os.readlink(self._i2c_dev.joinpath('device/driver'))).name
             except FileNotFoundError:
+                device = self._i2c_dev.joinpath('device').resolve()
+                for parent in device.parents:
+                    driver = parent.joinpath('driver')
+                    if driver.is_symlink():
+                        return driver.resolve().name
                 return None
 
         def __str__(self):
@@ -232,13 +237,27 @@ if sys.platform == 'linux':
         def _try_sysfs_read(self, *sub, default=None):
             try:
                 return self._i2c_dev.joinpath(*sub).read_text().rstrip()
-            except FileNotFoundError:
+            except OSError:
+                if sub and sub[0] == 'device':
+                    anchor = self._i2c_dev.joinpath(sub[0]).resolve()
+                    tail = sub[1:]
+                    for parent in anchor.parents:
+                        candidate = parent.joinpath(*tail)
+                        if candidate.is_file():
+                            return candidate.read_text().rstrip()
                 return default
 
         def _try_sysfs_read_hex(self, *sub, default=None):
             try:
                 return int(self._i2c_dev.joinpath(*sub).read_text(), base=16)
-            except FileNotFoundError:
+            except OSError:
+                if sub and sub[0] == 'device':
+                    anchor = self._i2c_dev.joinpath(sub[0]).resolve()
+                    tail = sub[1:]
+                    for parent in anchor.parents:
+                        candidate = parent.joinpath(*tail)
+                        if candidate.is_file():
+                            return int(candidate.read_text(), base=16)
                 return default
 
 
