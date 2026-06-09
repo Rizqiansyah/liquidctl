@@ -243,6 +243,41 @@ The color can be specified using any of the
 The settings configured on the device are volatile. In this initial ENE GPU
 implementation `--non-volatile` is intentionally not supported.
 
+### Getting persistence
+
+At the moment persistence for these ENE GPU controllers should be achieved by
+reapplying the desired setting at boot rather than trying to save it in
+controller memory.  In other words, use automation to run the corresponding
+`liquidctl set ...` command every time the system starts.
+
+On Linux with systemd, one simple approach is a oneshot service:
+
+```
+# /etc/systemd/system/liquidcfg-gpu.service
+[Unit]
+Description=Apply liquidctl GPU RGB settings at boot
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=liquidctl --match '3090 Ti' set led color off --unsafe=smbus
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Then reload systemd and enable the unit:
+
+```
+# systemctl daemon-reload
+# systemctl enable --now liquidcfg-gpu.service
+```
+
+For general guidance on boot automation see [Automation and running at
+boot](../README.md#automation-and-running-at-boot).  If the service starts too
+early and the GPU SMBus device is not ready yet, see [Making systemd units wait
+for devices](linux/making-systemd-units-wait-for-devices.md).
+
 
  ## Inherent unsafeness of I2C
  [Inherent unsafeness of I²C]: #inherent-unsafeness-of-i2c
