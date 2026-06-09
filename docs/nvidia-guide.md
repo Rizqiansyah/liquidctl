@@ -53,6 +53,9 @@ Jump to the appropriate section for a supported card:
     - [ASUS Strix RTX 2080 Ti][asus-gtx-rtx]
 * _Series 30/Ampere:_
     - [ASUS TUF RTX 3060 Ti OC][asus-gtx-rtx]
+    - [ASUS ROG Strix LC RTX 3090 Ti OC][asus-ene-ampere]
+    - [ASUS TUF RTX 3090 Ti][asus-ene-ampere]
+    - [ASUS TUF RTX 3090 Ti OC][asus-ene-ampere]
 * _[Inherent unsafeness of I²C]_
 
 
@@ -123,6 +126,10 @@ preferable, if the use case allows for them.
 
 Only RGB lighting supported.
 
+This section covers the older ASUS GPU RGB path used by the existing
+`RogTuring` SMBus driver.  It applies to the supported GTX/RTX cards listed
+above that expose the legacy ASUS Aura-style GPU registers.
+
 Unsafe features:
 
 - `smbus`: see [Inherent unsafeness of I²C]
@@ -186,8 +193,59 @@ allows for them.
 Note: The `off` mode is simply an alias for `fixed 000000`.
 
 
-## Inherent unsafeness of I2C
-[Inherent unsafeness of I²C]: #inherent-unsafeness-of-i2c
+## ASUS ENE Ampere GPUs
+[asus-ene-ampere]: #asus-ene-ampere-gpus
+
+Only RGB lighting supported.
+
+This section covers supported ASUS Ampere cards that expose an ENE SMBus RGB
+controller at the GPU's SMBus interface rather than the older Aura-style GPU
+registers. Initial support is intentionally conservative and currently targets
+verified ASUS RTX 3090 Ti variants.
+
+Unsafe features:
+
+- `smbus`: see [Inherent unsafeness of I²C]
+
+### Initialization
+
+Not required for this device.
+
+### Retrieving the current color mode and LED color
+
+In verbose mode `status` reports the current RGB lighting settings.
+
+```
+# liquidctl status --verbose --match '3090 Ti' --unsafe=smbus
+ASUS ROG Strix LC RTX 3090 Ti OC
+├── Mode      Fixed
+└── Color    ff0000
+```
+
+### Controlling the LED
+
+The first implementation intentionally exposes only the verified volatile
+control surface.
+
+| Channel  | Mode    | Colors |
+| -------- | ------- | -----: |
+| `led`    | `off`   |      0 |
+| `led`    | `fixed` |      1 |
+
+```
+# liquidctl set led color fixed ff0000 --match '3090 Ti' --unsafe=smbus
+# liquidctl set led color off --match '3090 Ti' --unsafe=smbus
+```
+
+The color can be specified using any of the
+[supported formats](../README.md#supported-color-specification-formats).
+
+The settings configured on the device are volatile. In this initial ENE GPU
+implementation `--non-volatile` is intentionally not supported.
+
+
+ ## Inherent unsafeness of I2C
+ [Inherent unsafeness of I²C]: #inherent-unsafeness-of-i2c
 
 Reading and writing to I²C buses is inherently more risky than dealing with,
 for example, USB devices.  On typical desktop and workstation systems many

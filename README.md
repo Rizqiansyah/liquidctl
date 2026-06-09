@@ -161,7 +161,7 @@ Device notes are sorted alphabetically, major (upper case) notes before minor
 | Power supply       | [NZXT E500, E650, E850](docs/nzxt-e-series-psu-guide.md) | p | 1.7.2 |
 | Motherboard RGB    | [ASUS Aura LED motherboards](docs/asus-aura-led-guide.md) | | 1.10.0 |
 | Motherboard RGB    | [Gigabyte RGB Fusion 2.0 motherboards](docs/gigabyte-rgb-fusion2-guide.md) | | 1.5.2 |
-| Graphics card RGB  | [Select ASUS GTX and RTX cards](docs/nvidia-guide.md) | [B][#848]Ux | 1.9.1 |
+| Graphics card RGB  | [Select ASUS GTX, RTX, and ENE-based Ampere cards](docs/nvidia-guide.md) | [B][#848]Ux | 1.9.1 |
 | Graphics card RGB  | [Select EVGA GTX 1070, 1070 Ti and 1080 cards](docs/nvidia-guide.md) | [B][#848]Ux | 1.9.1 |
 | DDR4 memory        | [Corsair Vengeance RGB](docs/ddr4-guide.md) | [B][#847]Uax | 1.7.2 |
 | DDR4 memory        | [Generic DDR4 temperature sensor](docs/ddr4-guide.md) | [B][#847]Uax | 1.8.1 |
